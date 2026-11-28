@@ -233,14 +233,39 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
       }
     }
 
-    function openItem(id: string) {
+    let openedByKeyboard = false;
+    function openItem(id: string, byKeyboard = false) {
       if (!dialog || !detail) return;
+      openedByKeyboard = byKeyboard;
       opened = entries.find(({ entry }) => `#${entry.id}` === id);
       if (!opened) return;
       detail.append(opened.figure);
       dialog.setAttribute('aria-label', opened.title);
       dialog.showModal();
     }
+
+    // Closing plays the open animation backwards. Browsers differ on animating a dialog out of the top layer,
+    // so the exit is driven here: mark it closing, let the transition run, then actually close.
+    function requestClose() {
+      if (!dialog.open || dialog.dataset.closing) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        dialog.close();
+        return;
+      }
+      dialog.dataset.closing = 'true';
+      window.setTimeout(() => {
+        dialog.close();
+        delete dialog.dataset.closing;
+      }, 280);
+    }
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      requestClose();
+    });
+    dialog.querySelector('form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      requestClose();
+    });
 
     dialog.addEventListener('close', () => {
       const closing = opened;
@@ -254,8 +279,9 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
         }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320);
       }
       // With no focusable opener (carousel, pointer use) the browser parks focus on <main>; clear it so no page-edge ring shows.
+      // Pointer opens never want a ring back on the tile; keyboard opens keep focus where it was.
       const parked = document.activeElement;
-      if (parked instanceof HTMLElement && (parked.id === 'main-content' || parked === document.body)) parked.blur();
+      if (parked instanceof HTMLElement && parked !== document.body && (!openedByKeyboard || parked.id === 'main-content')) parked.blur();
     });
 
     for (const link of [...tiles, ...document.querySelectorAll<HTMLAnchorElement>('.featured-tile')]) {
@@ -263,7 +289,7 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if (!link.hash || link.pathname !== location.pathname) return;
         event.preventDefault();
-        if (!wall.contains(link) || !dragged) openItem(link.hash);
+        if (!wall.contains(link) || !dragged) openItem(link.hash, event.detail === 0);
       });
     }
 
@@ -539,8 +565,12 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
     outline-offset: 0;
     transition: outline-color 220ms var(--ease-artifact), outline-offset 220ms var(--ease-artifact);
   }
-  .wall-tile:hover .wall-image,
+  .wall-tile:focus-visible { outline: none; } /* the frame below is the focus ring; no second box around the cell */
   .wall-tile:focus-visible .wall-image { outline-color: var(--color-accent); outline-offset: -3px; }
+
+  @media (hover: hover) {
+    .wall-tile:hover .wall-image { outline-color: var(--color-accent); outline-offset: -3px; }
+  }
 
   .media-detail {
     width: min(94vw, 72rem);
@@ -568,6 +598,12 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
     translate: 0 0;
   }
 
+  .media-detail[data-closing] {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 1rem;
+  }
+
   @starting-style {
     .media-detail[open] {
       opacity: 0;
@@ -585,6 +621,7 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
   }
 
   .media-detail[open]::backdrop { background: #000c; }
+  .media-detail[data-closing]::backdrop { background: #0000; }
 
   @starting-style {
     .media-detail[open]::backdrop { background: #0000; }

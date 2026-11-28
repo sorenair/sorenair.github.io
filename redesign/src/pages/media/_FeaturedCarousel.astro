@@ -217,7 +217,12 @@ const slides = await Promise.all(items.map(async (item) => {
 
     track.addEventListener('scroll', onScroll, { passive: true });
     track.addEventListener('scrollend', settle);
-    addEventListener('resize', () => { paint(); settle(); });
+    addEventListener('resize', () => {
+      paint();
+      // The hidden scroller reads as position 0, so re-settling from it would reset the glass row's accent and counter
+      // to the first item. Phones fire resize whenever the browser bars slide away on scroll.
+      if (!lens) settle();
+    });
     reduced.addEventListener('change', paint);
 
     // The WebGL liquid glass row replaces the scroller when the device can run it. The scroller
