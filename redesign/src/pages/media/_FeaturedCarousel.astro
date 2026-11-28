@@ -242,7 +242,10 @@ const slides = await Promise.all(items.map(async (item) => {
       CONFIG.PANEL_H = Math.round(Math.min(mount.clientHeight * 0.62, (mount.clientWidth * 0.78) / 1.78));
       ENTRY.enabled = false;
       // Oversized oval: its edge sits outside the frame, so only the outermost panels bend.
-      LENS.sizeX = 1.9;
+      // The oval is measured in mount heights, so on a narrow mount (phones) it would sit far
+      // outside the frame and the side panels would stay flat. Tie it to the mount's aspect so
+      // the edge lands where it does on desktop (about 1.45x the half-width); never wider than 1.9.
+      LENS.sizeX = Math.min(1.9, Math.max(1.25, (0.72 * mount.clientWidth) / mount.clientHeight));
       LENS.sizeY = 1.5;
       LENS.rotation = 10;
       LENS.rimStart = 0.45;
