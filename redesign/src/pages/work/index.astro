@@ -3,6 +3,7 @@ import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import { getCoverAccent } from '../../cover-accent';
 import SiteLayout from '../../layouts/SiteLayout.astro';
+import mark from '../../../../images/o.png';
 import { loadProjectCover } from '../../project-cover';
 import '../../styles/work-transition.css';
 
@@ -67,7 +68,10 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
           </li>
         ))}
       </ol>
-      <p class="list-end terminal-label" aria-hidden="true">More to come</p>
+      <div class="list-end" aria-hidden="true">
+        <p class="terminal-label">More to come</p>
+        <Image class="list-end__mark" src={mark} alt="" width={240} height={240} loading="lazy" />
+      </div>
       <aside class="preview bracketed" aria-hidden="true" data-preview>
         {rows.map(({ id, cover, data }) => (
           <figure class="shot" data-shot={id} >
@@ -364,10 +368,25 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
 
   /* Room below the last row so it can reach the highlight line while scrolling. */
   .list-end {
-    margin: 0;
-    padding-block: var(--space-3) 45svh;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    justify-items: center;
+    min-block-size: 62svh; /* tall enough for the last row to reach the highlight line */
+    padding-block: var(--space-3) var(--space-4);
     color: var(--color-muted);
     text-align: center;
+  }
+
+  .list-end p {
+    margin: 0;
+  }
+
+  .list-end__mark {
+    align-self: center;
+    inline-size: min(14rem, 52vw);
+    block-size: auto;
+    filter: invert(1);
+    opacity: 0.5;
   }
 
   @media (min-width: 60rem) {
