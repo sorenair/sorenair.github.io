@@ -456,6 +456,12 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
       align-items: start;
     }
 
+    /* The flood bleeds left to the page edge but stops at the column, clear of the preview. */
+    .row {
+      margin-inline-end: 0;
+      padding-inline-end: var(--space-1);
+    }
+
     /* The accent floods the active row; the study's Artifact direction. */
     .row-link {
       grid-template-columns: minmax(0, 1fr) 11rem 2rem;

@@ -74,6 +74,19 @@
 
     const glyphFor = (i: number) => ramp[Math.min(ramp.length - 1, Math.floor(cover[i] * ramp.length))];
 
+    /** Settled glyph: a slow brightness wave plus the odd cell flickering to a neighbor on the ramp. */
+    const settledGlyph = (i: number, x: number, y: number, now: number, still: boolean) => {
+      const base = Math.min(ramp.length - 1, Math.floor(cover[i] * ramp.length));
+      if (still || base === 0) return { g: ramp[base], a: 0.62 };
+      const tick = Math.floor(now / 110);
+      const wave = Math.sin((x / cols) * 5 + (y / rows) * 3 - now / 900);
+      let level = base;
+      const r = hash(i * 7 + tick);
+      if (r < 0.05) level = Math.max(1, base - 1 - Math.floor(hash(i + tick) * 2));
+      else if (r > 0.992) return { g: noise[Math.floor(hash(i + tick * 3) * noise.length)], a: 0.9 };
+      return { g: ramp[level], a: 0.55 + 0.12 * wave };
+    };
+
     const draw = (now: number, still: boolean) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.font = `600 ${cell * 1.05}px ui-monospace, Menlo, Consolas, monospace`;
@@ -101,18 +114,24 @@
           ctx.fillStyle = color;
           ctx.fillText(showNoise ? noise[Math.floor(hash(i + tick * 5) * noise.length)] : g, gx, gy);
         } else {
-          const g = glyphFor(i);
+          const { g, a } = settledGlyph(i, x, y, now, still);
           if (g === ' ') continue;
-          ctx.fillStyle = 'rgba(244,244,241,0.62)';
+          ctx.fillStyle = `rgba(244,244,241,${a.toFixed(3)})`;
           ctx.fillText(g, gx, gy);
         }
       }
       return u < 1;
     };
 
+    let visible = true;
+    let lastDraw = 0;
+    // After the decode the mark keeps shimmering at a terminal-like ~9 fps, only while on screen.
     const loop = (now: number) => {
-      if (draw(now, false)) raf = requestAnimationFrame(loop);
+      if (!visible || document.hidden) { raf = 0; return; }
+      if (now - lastDraw >= 110 || now - startTime < TRAVEL) { lastDraw = now; draw(now, false); }
+      raf = requestAnimationFrame(loop);
     };
+    const resume = () => { if (!raf && startTime !== Infinity && visible && !document.hidden) raf = requestAnimationFrame(loop); };
 
     if (build()) {
       if (!motion.matches) {
@@ -120,19 +139,18 @@
       } else {
         draw(0, false); // noise until the mark scrolls into view (startTime 0 keeps front ahead)
         startTime = Infinity;
-        new IntersectionObserver(([entry], observer) => {
-          if (!entry.isIntersecting) return;
-          observer.disconnect();
-          startTime = performance.now();
-          raf = requestAnimationFrame(loop);
-        }, { threshold: 0.6 }).observe(canvas);
+        new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting;
+          if (!visible) { cancelAnimationFrame(raf); raf = 0; return; }
+          if (startTime === Infinity && entry.intersectionRatio >= 0.6) startTime = performance.now();
+          resume();
+        }, { threshold: [0, 0.6] }).observe(canvas);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else resume(); });
       }
       new ResizeObserver(() => {
         const previous = size;
         if (Math.round(canvas.getBoundingClientRect().width) === previous || !build()) return;
-        cancelAnimationFrame(raf);
-        startTime = startTime === Infinity ? Infinity : -1e9;
-        draw(performance.now(), startTime !== Infinity);
+        draw(performance.now(), startTime === Infinity ? false : !raf);
       }).observe(canvas);
     }
   }
