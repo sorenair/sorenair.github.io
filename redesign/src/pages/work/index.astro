@@ -3,7 +3,9 @@ import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import { getCoverAccent } from '../../cover-accent';
 import SiteLayout from '../../layouts/SiteLayout.astro';
+import EndGlyph from './_EndGlyph.astro';
 import { loadProjectCover } from '../../project-cover';
+import '../../styles/work-transition.css';
 
 const categoryLabels = { technical: 'Technical', creative: 'Creative', academic: 'Academic' };
 const filters = [{ value: 'all', label: 'All' }, ...Object.entries(categoryLabels).map(([value, label]) => ({ value, label }))];
@@ -27,11 +29,6 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
 ---
 
 <SiteLayout title="Work" description="Technical and creative projects by Soren Gabor.">
-  <style slot="head" is:global>
-    @media (prefers-reduced-motion: no-preference) {
-      @view-transition { navigation: auto; }
-    }
-  </style>
   <section class="work-library module-grid" data-work-library>
     <div class="container library-top">
       <header class="library-heading">
@@ -60,7 +57,7 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
             data-accent={accent}
           >
             <a class="row-link" id={`project-${id}`} href={`/work/${id}/`} aria-labelledby={`title-${id}`}>
-              <span class="row-thumb bracketed" style={`view-transition-name: cover-${id}`}>
+              <span class="row-thumb bracketed" >
                 <Image src={cover} alt="" width={240} widths={[160, 240, 360]} sizes="7rem" loading={index < 6 ? 'eager' : 'lazy'} />
               </span>
               <span class="row-title" id={`title-${id}`}>{data.title}</span>
@@ -71,9 +68,13 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
           </li>
         ))}
       </ol>
+      <div class="list-end" aria-hidden="true">
+        <p class="terminal-label">More to come</p>
+        <EndGlyph />
+      </div>
       <aside class="preview bracketed" aria-hidden="true" data-preview>
         {rows.map(({ id, cover, data }) => (
-          <figure class="shot" data-shot={id} style={`view-transition-name: cover-${id}`}>
+          <figure class="shot" data-shot={id} >
             <Image src={cover} alt="" width={960} widths={[480, 720, 960]} sizes="(min-width: 60rem) 40vw, 0px" loading="lazy" />
           </figure>
         ))}
@@ -113,11 +114,46 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
     const wide = matchMedia('(min-width: 60rem)');
     function activateDefault() {
       clearActive();
-      if (!wide.matches) return;
+      if (!wide.matches) {
+        highlightAtLine();
+        return;
+      }
       const first = Array.from(list.querySelectorAll<HTMLElement>('[data-project-card]')).find((row) => !row.hidden);
       if (first) activate(first);
     }
     wide.addEventListener('change', activateDefault);
+
+    // Without hover, the row crossing a line near the middle of the screen is the active one. At the top of the
+    // page the line starts on the first row (so it is lit on load) and eases to mid-screen as you scroll.
+    function highlightAtLine() {
+      if (wide.matches) return;
+      const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-project-card]')).filter((row) => !row.hidden);
+      if (!rows.length) return;
+      const first = rows[0].getBoundingClientRect();
+      const midScreen = innerHeight * 0.5;
+      const startLine = Math.min(midScreen, first.top + scrollY + first.height / 2);
+      const progress = Math.min(1, scrollY / (innerHeight * 0.4));
+      const line = startLine + (midScreen - startLine) * progress;
+      let best = rows[0];
+      let bestDistance = Infinity;
+      for (const row of rows) {
+        const box = row.getBoundingClientRect();
+        const distance = Math.abs(box.top + box.height / 2 - line);
+        if (distance < bestDistance) {
+          best = row;
+          bestDistance = distance;
+        }
+      }
+      activate(best);
+    }
+    let lineFrame = 0;
+    addEventListener('scroll', () => {
+      if (wide.matches || lineFrame) return;
+      lineFrame = requestAnimationFrame(() => {
+        lineFrame = 0;
+        highlightAtLine();
+      });
+    }, { passive: true });
 
     function clearActive() {
       activeRow?.classList.remove('is-active');
@@ -207,12 +243,25 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
       history.replaceState({ ...history.state, workProjectReturn }, '');
     });
 
+    // Read before anything clears it: both pagereveal and pageshow need to know where we came back from.
+    let returning: ProjectReturnState | undefined = history.state?.workProjectReturn;
     render(new URL(window.location.href));
     activateDefault();
     controls.hidden = false;
+
+    // Coming back from a project: restore the scroll position and the row you opened before the browser
+    // captures the arriving page, so the settle lands on the right place.
+    window.addEventListener('pagereveal', (event) => {
+      if (!returning || !(event as Event & { viewTransition?: unknown }).viewTransition) return;
+      window.scrollTo({ top: returning.scrollY, behavior: 'instant' });
+      const row = document.getElementById(returning.cardId)?.closest<HTMLElement>('[data-project-card]');
+      if (row && !row.hidden) activate(row);
+    });
+
     window.addEventListener('pageshow', (event) => {
       render(new URL(window.location.href));
-      const state: ProjectReturnState | undefined = history.state?.workProjectReturn;
+      const state: ProjectReturnState | undefined = history.state?.workProjectReturn ?? returning;
+      returning = undefined;
       if (!state) return;
       history.replaceState({ ...history.state, workProjectReturn: undefined }, '');
 
@@ -298,6 +347,45 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
     display: none;
   }
 
+  /* The accent floods the active row; the study's Artifact direction. Touch screens have no hover, so scrolling drives it. */
+  .row {
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+  }
+
+  .row.is-active {
+    background: var(--color-accent);
+    color: var(--color-background);
+  }
+
+  .row.is-active :is(.row-title, .row-go, .terminal-label) {
+    color: var(--color-background);
+  }
+
+  .row.is-active .row-go {
+    transform: translate(0.15rem, -0.15rem);
+  }
+
+  /* Room below the last row so it can reach the highlight line while scrolling. */
+  .list-end {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    justify-items: center;
+    min-block-size: 62svh; /* tall enough for the last row to reach the highlight line */
+    padding-block: var(--space-3) var(--space-4);
+    color: var(--color-muted);
+    text-align: center;
+  }
+
+  .list-end p {
+    margin: 0;
+  }
+
+  @media (min-width: 60rem) {
+    .list-end { display: none; }
+  }
+
+
   /* Phones: each row carries a thumbnail and needs no hover. */
   .row-link {
     display: grid;
@@ -368,25 +456,13 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
       align-items: start;
     }
 
-    /* The accent floods the active row; the study's Artifact direction. */
+    /* The flood bleeds left to the page edge but stops at the column, clear of the preview. */
     .row {
-      margin-inline-start: calc(var(--gutter) * -1);
-      padding-inline-start: var(--gutter);
+      margin-inline-end: 0;
+      padding-inline-end: var(--space-1);
     }
 
-    .row.is-active {
-      background: var(--color-accent);
-      color: var(--color-background);
-    }
-
-    .row.is-active :is(.row-title, .row-go, .terminal-label) {
-      color: var(--color-background);
-    }
-
-    .row.is-active .row-go {
-      transform: translate(0.15rem, -0.15rem);
-    }
-
+    /* The accent floods the active row; the study's Artifact direction. */
     .row-link {
       grid-template-columns: minmax(0, 1fr) 11rem 2rem;
       min-block-size: 6rem;

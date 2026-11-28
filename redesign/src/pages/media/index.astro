@@ -233,8 +233,10 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
       }
     }
 
-    function openItem(id: string) {
+    let openedByKeyboard = false;
+    function openItem(id: string, byKeyboard = false) {
       if (!dialog || !detail) return;
+      openedByKeyboard = byKeyboard;
       opened = entries.find(({ entry }) => `#${entry.id}` === id);
       if (!opened) return;
       detail.append(opened.figure);
@@ -242,13 +244,44 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
       dialog.showModal();
     }
 
+    // Closing plays the open animation backwards. Browsers differ on animating a dialog out of the top layer,
+    // so the exit is driven here: mark it closing, let the transition run, then actually close.
+    function requestClose() {
+      if (!dialog.open || dialog.dataset.closing) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        dialog.close();
+        return;
+      }
+      dialog.dataset.closing = 'true';
+      window.setTimeout(() => {
+        dialog.close();
+        delete dialog.dataset.closing;
+      }, 280);
+    }
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      requestClose();
+    });
+    dialog.querySelector('form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      requestClose();
+    });
+
     dialog.addEventListener('close', () => {
-      opened?.figure.querySelector('video')?.pause();
-      if (opened) opened.entry.append(opened.figure);
+      const closing = opened;
+      closing?.figure.querySelector('video')?.pause();
       opened = undefined;
+      // Keep the card in the dialog until the exit transition has played, then send it home.
+      if (closing) {
+        window.setTimeout(() => {
+          if (opened === closing) return; // reopened in the meantime
+          closing.entry.append(closing.figure);
+        }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 320);
+      }
       // With no focusable opener (carousel, pointer use) the browser parks focus on <main>; clear it so no page-edge ring shows.
+      // Pointer opens never want a ring back on the tile; keyboard opens keep focus where it was.
       const parked = document.activeElement;
-      if (parked instanceof HTMLElement && (parked.id === 'main-content' || parked === document.body)) parked.blur();
+      if (parked instanceof HTMLElement && parked !== document.body && (!openedByKeyboard || parked.id === 'main-content')) parked.blur();
     });
 
     for (const link of [...tiles, ...document.querySelectorAll<HTMLAnchorElement>('.featured-tile')]) {
@@ -256,7 +289,7 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if (!link.hash || link.pathname !== location.pathname) return;
         event.preventDefault();
-        if (!wall.contains(link) || !dragged) openItem(link.hash);
+        if (!wall.contains(link) || !dragged) openItem(link.hash, event.detail === 0);
       });
     }
 
@@ -532,8 +565,12 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
     outline-offset: 0;
     transition: outline-color 220ms var(--ease-artifact), outline-offset 220ms var(--ease-artifact);
   }
-  .wall-tile:hover .wall-image,
+  .wall-tile:focus-visible { outline: none; } /* the frame below is the focus ring; no second box around the cell */
   .wall-tile:focus-visible .wall-image { outline-color: var(--color-accent); outline-offset: -3px; }
+
+  @media (hover: hover) {
+    .wall-tile:hover .wall-image { outline-color: var(--color-accent); outline-offset: -3px; }
+  }
 
   .media-detail {
     width: min(94vw, 72rem);
@@ -542,7 +579,58 @@ const highlights = [...featuredMedia, ...placeholders].slice(0, maxFeatured);
     color: var(--color-text);
   }
 
-  .media-detail::backdrop { background: #000c; }
+  /* Open and close ease in and out instead of snapping; the card rises slightly while the backdrop fades. */
+  .media-detail {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 1rem;
+    transition:
+      opacity 280ms var(--ease-artifact),
+      scale 280ms var(--ease-artifact),
+      translate 280ms var(--ease-artifact),
+      overlay 280ms allow-discrete,
+      display 280ms allow-discrete;
+  }
+
+  .media-detail[open] {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+
+  .media-detail[data-closing] {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 1rem;
+  }
+
+  @starting-style {
+    .media-detail[open] {
+      opacity: 0;
+      scale: 0.97;
+      translate: 0 1rem;
+    }
+  }
+
+  .media-detail::backdrop {
+    background: #0000;
+    transition:
+      background-color 280ms var(--ease-artifact),
+      overlay 280ms allow-discrete,
+      display 280ms allow-discrete;
+  }
+
+  .media-detail[open]::backdrop { background: #000c; }
+  .media-detail[data-closing]::backdrop { background: #0000; }
+
+  @starting-style {
+    .media-detail[open]::backdrop { background: #0000; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .media-detail,
+    .media-detail::backdrop { transition: none; }
+  }
   .close-button {
     display: inline-flex;
     align-items: center;
