@@ -3,7 +3,7 @@ import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import { getCoverAccent } from '../../cover-accent';
 import SiteLayout from '../../layouts/SiteLayout.astro';
-import mark from '../../../../images/o.png';
+import EndGlyph from './_EndGlyph.astro';
 import { loadProjectCover } from '../../project-cover';
 import '../../styles/work-transition.css';
 
@@ -70,7 +70,7 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
       </ol>
       <div class="list-end" aria-hidden="true">
         <p class="terminal-label">More to come</p>
-        <Image class="list-end__mark" src={mark} alt="" width={240} height={240} loading="lazy" />
+        <EndGlyph />
       </div>
       <aside class="preview bracketed" aria-hidden="true" data-preview>
         {rows.map(({ id, cover, data }) => (
@@ -379,14 +379,6 @@ const rows = await Promise.all(projects.map(async ({ id, data }, index) => {
 
   .list-end p {
     margin: 0;
-  }
-
-  .list-end__mark {
-    align-self: center;
-    inline-size: min(14rem, 52vw);
-    block-size: auto;
-    filter: invert(1);
-    opacity: 0.5;
   }
 
   @media (min-width: 60rem) {

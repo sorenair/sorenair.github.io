@@ -1,0 +1,148 @@
+---
+// The Ø mark drawn in the Home hero's glyph ramp. It starts as live noise and decodes into
+// place, front first, once it scrolls into view. Reduced motion draws the finished mark.
+// Decorative only: aria-hidden, no pointer events.
+---
+
+<canvas class="end-glyph" aria-hidden="true" data-end-glyph></canvas>
+
+<script>
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-end-glyph]');
+  const ctx = canvas?.getContext('2d');
+  const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+
+  if (canvas && ctx) {
+    // Same character sets and hashing as the Home hero decode (HeroDecode.astro).
+    const ramp = ' .:-=+*#%@';
+    const noise = '01Ø/\\|<>[]{}+=:;';
+    const hash = (i: number) => { const s = Math.sin(i * 12.9898) * 43758.5453; return s - Math.floor(s); };
+    const TRAVEL = 1900;  // ms for the decode front to cross the mark
+    const BAND = 0.16;    // thickness of the decoding edge
+    const cell = 8, cellH = 11;
+
+    let cols = 0, rows = 0, dpr = 1, size = 0;
+    let cover = new Float32Array(0);
+    let diag = new Float32Array(0);
+    let startTime = 0;
+    let raf = 0;
+
+    const accent = () => getComputedStyle(canvas).getPropertyValue('--color-accent').trim() || '#ffffff';
+
+    /** Rasterize a Ø (ring plus slash) and keep per-cell coverage. */
+    const build = () => {
+      size = Math.round(canvas.getBoundingClientRect().width);
+      if (!size) return false;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      cols = Math.floor(size / cell);
+      rows = Math.floor(size / cellH);
+      canvas.width = Math.round(size * dpr);
+      canvas.height = Math.round(size * dpr);
+      canvas.style.blockSize = `${size}px`;
+
+      const px = document.createElement('canvas');
+      px.width = cols * cell;
+      px.height = rows * cellH;
+      const p = px.getContext('2d')!;
+      const w = px.width, h = px.height;
+      const stroke = Math.min(w, h) * 0.13;
+      p.strokeStyle = '#fff';
+      p.lineWidth = stroke;
+      p.lineCap = 'butt';
+      p.beginPath();
+      p.ellipse(w / 2, h / 2, w / 2 - stroke, h / 2 - stroke, 0, 0, Math.PI * 2);
+      p.stroke();
+      p.beginPath();
+      p.moveTo(w * 0.2, h * 0.85);
+      p.lineTo(w * 0.8, h * 0.15);
+      p.stroke();
+
+      const small = document.createElement('canvas');
+      small.width = cols;
+      small.height = rows;
+      const s = small.getContext('2d', { willReadFrequently: true })!;
+      s.drawImage(px, 0, 0, cols, rows);
+      const data = s.getImageData(0, 0, cols, rows).data;
+      cover = new Float32Array(cols * rows);
+      diag = new Float32Array(cols * rows);
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        cover[i] = data[i * 4 + 3] / 255;
+        diag[i] = (x / cols) * 0.55 + (y / rows) * 0.3 + hash(i) * 0.15;
+      }
+      return true;
+    };
+
+    const glyphFor = (i: number) => ramp[Math.min(ramp.length - 1, Math.floor(cover[i] * ramp.length))];
+
+    const draw = (now: number, still: boolean) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = `600 ${cell * 1.05}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.textBaseline = 'top';
+      ctx.clearRect(0, 0, size, size);
+      const ox = (size - cols * cell) / 2, oy = (size - rows * cellH) / 2;
+      const color = accent();
+      const tick = Math.floor(now / 80);
+      const u = still ? 1 : Math.min(1, (now - startTime) / TRAVEL);
+      const front = (1 - (1 - u) ** 3) * (1 + BAND);
+
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const i = y * cols + x;
+        const phase = still ? 1 : (front - diag[i]) / BAND;
+        const gx = ox + x * cell, gy = oy + y * cellH;
+        if (phase < 0) {
+          // Ahead of the edge: live noise.
+          ctx.fillStyle = 'rgba(244,244,241,0.22)';
+          ctx.fillText(noise[Math.floor(hash(i * 3 + tick) * noise.length)], gx, gy);
+        } else if (phase < 1) {
+          // On the edge: accent, jittering between noise and the real glyph.
+          const g = glyphFor(i);
+          const showNoise = hash(i + tick) > 0.55;
+          if (g === ' ' && !showNoise) continue;
+          ctx.fillStyle = color;
+          ctx.fillText(showNoise ? noise[Math.floor(hash(i + tick * 5) * noise.length)] : g, gx, gy);
+        } else {
+          const g = glyphFor(i);
+          if (g === ' ') continue;
+          ctx.fillStyle = 'rgba(244,244,241,0.62)';
+          ctx.fillText(g, gx, gy);
+        }
+      }
+      return u < 1;
+    };
+
+    const loop = (now: number) => {
+      if (draw(now, false)) raf = requestAnimationFrame(loop);
+    };
+
+    if (build()) {
+      if (!motion.matches) {
+        draw(0, true);
+      } else {
+        draw(0, false); // noise until the mark scrolls into view (startTime 0 keeps front ahead)
+        startTime = Infinity;
+        new IntersectionObserver(([entry], observer) => {
+          if (!entry.isIntersecting) return;
+          observer.disconnect();
+          startTime = performance.now();
+          raf = requestAnimationFrame(loop);
+        }, { threshold: 0.6 }).observe(canvas);
+      }
+      new ResizeObserver(() => {
+        const previous = size;
+        if (Math.round(canvas.getBoundingClientRect().width) === previous || !build()) return;
+        cancelAnimationFrame(raf);
+        startTime = startTime === Infinity ? Infinity : -1e9;
+        draw(performance.now(), startTime !== Infinity);
+      }).observe(canvas);
+    }
+  }
+</script>
+
+<style>
+  .end-glyph {
+    align-self: center;
+    inline-size: min(16rem, 64vw);
+    aspect-ratio: 1;
+    block-size: auto;
+  }
+</style>
